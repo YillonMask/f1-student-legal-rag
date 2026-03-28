@@ -4,10 +4,11 @@
 echo "Starting the Ollama Server"
 ollama serve &
 
-# Check to see if the Llama3 LLM is available
-echo "Waiting for Facebook's Open Source Llama3 downloads"
+# Check to see if the required Ollama models are available
+echo "Waiting for Ollama model downloads"
 sleep 5 # Necessary if server is not yet up
 ollama pull llama3
+ollama pull nomic-embed-text
 
 # Start the streamlit server, blocking exit
 echo "Starting the Streamlit server"

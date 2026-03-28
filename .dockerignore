@@ -1,0 +1,8 @@
+.git
+.gitignore
+.nv
+.ollama
+.streamlit
+__pycache__
+*.pyc
+data

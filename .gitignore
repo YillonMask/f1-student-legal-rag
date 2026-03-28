@@ -1,1 +1,6 @@
 data
+.nv/
+.ollama/
+.streamlit/
+__pycache__/
+*.pyc

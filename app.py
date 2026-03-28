@@ -1,26 +1,171 @@
-import streamlit as st
+from __future__ import annotations
+
 import ollama
+import streamlit as st
+
+from rag.config import settings
+from rag.legal import QueryProfile, infer_query_profile
+from rag.vector_store import VectorStoreNotReady, retrieve_context
+
+
+def init_session_state() -> None:
+    if "messages" not in st.session_state:
+        st.session_state["messages"] = [
+            {
+                "role": "assistant",
+                "content": (
+                    "Ask a question about the documents in the local knowledge base. "
+                    "If the index has not been built yet, run `python ingest.py` first."
+                ),
+            }
+        ]
+
+
+def render_sources(sources: list[dict]) -> None:
+    if not sources:
+        return
+
+    with st.expander("Retrieved sources", expanded=False):
+        for index, source in enumerate(sources, start=1):
+            label = source["source"]
+            chunk = source["chunk"]
+            distance = source.get("distance")
+            page_label = format_page_range(source)
+            heading = source.get("section_heading")
+            caption = f"{index}. {label} (chunk {chunk})"
+            if page_label:
+                caption += f" | {page_label}"
+            if heading:
+                caption += f" | {heading}"
+            if source.get("source_name"):
+                caption += f" | {source['source_name']}"
+            if source.get("authority_level"):
+                caption += f" | {source['authority_level']}"
+            if source.get("topic"):
+                caption += f" | {source['topic']}"
+            if distance is not None:
+                caption += f" | distance {distance:.4f}"
+            st.caption(caption)
+            st.write(source["text"])
+
+
+def render_messages() -> None:
+    for message in st.session_state["messages"]:
+        with st.chat_message(message["role"]):
+            st.write(message["content"])
+            if message["role"] == "assistant":
+                render_sources(message.get("sources", []))
+
+
+def build_system_prompt(sources: list[dict], query_profile: QueryProfile) -> str:
+    context_blocks = []
+    for index, source in enumerate(sources, start=1):
+        source_label = f"{source['source']} (chunk {source['chunk']})"
+        page_label = format_page_range(source)
+        if page_label:
+            source_label += f", {page_label}"
+        if source.get("section_heading"):
+            source_label += f", section: {source['section_heading']}"
+        context_blocks.append(
+            f"[Source {index}] {source_label}\n{source['text']}"
+        )
+
+    joined_context = "\n\n".join(context_blocks)
+    assumptions_text = "\n".join(f"- {assumption}" for assumption in query_profile.assumptions)
+    if not assumptions_text:
+        assumptions_text = "- No additional assumptions were required."
+    return (
+        "You answer questions for Northeastern University international students using only the "
+        "provided retrieved context from local documents. "
+        "If the answer is not supported by the context, say that you could not find enough "
+        "information in the indexed documents. Be precise and cite the relevant source labels "
+        "in your answer when possible. Prioritize Northeastern OGS guidance for school process "
+        "questions and official federal sources for legal rule questions. Do not give "
+        "personalized legal advice, and explicitly mention assumptions when status is inferred.\n\n"
+        f"Assumptions:\n{assumptions_text}\n\n"
+        f"Retrieved context:\n{joined_context}"
+    )
+
+
+def build_chat_history(
+    sources: list[dict],
+    prompt: str,
+    query_profile: QueryProfile,
+) -> list[dict[str, str]]:
+    history = [{"role": "system", "content": build_system_prompt(sources, query_profile)}]
+    prior_messages = [
+        {"role": message["role"], "content": message["content"]}
+        for message in st.session_state["messages"]
+        if message["role"] in {"user", "assistant"}
+    ]
+    history.extend(prior_messages[-6:])
+    history.append({"role": "user", "content": prompt})
+    return history
+
+
+def format_page_range(source: dict) -> str | None:
+    page_start = source.get("page_start")
+    page_end = source.get("page_end")
+    if not page_start:
+        return None
+    if page_start == page_end or not page_end:
+        return f"page {page_start}"
+    return f"pages {page_start}-{page_end}"
+
+
+def answer_question(prompt: str) -> tuple[str, list[dict]]:
+    query_profile = infer_query_profile(prompt)
+    try:
+        sources = retrieve_context(
+            prompt,
+            top_k=settings.retrieval_top_k,
+            query_profile=query_profile,
+        )
+    except VectorStoreNotReady as exc:
+        return str(exc), []
+
+    if not sources:
+        return (
+            "I could not find any relevant indexed document chunks for that question. "
+            "Add documents to `docs/` and rerun `python ingest.py` if needed.",
+            [],
+        )
+
+    response = ollama.chat(
+        model=settings.generation_model,
+        messages=build_chat_history(sources, prompt, query_profile),
+    )
+    answer = response["message"]["content"]
+    if query_profile.assumptions:
+        answer = "\n".join([*query_profile.assumptions, "", answer])
+    return answer, sources
+
+
+st.set_page_config(page_title="Local RAG Chat", page_icon=":books:", layout="wide")
+init_session_state()
 
 with st.sidebar:
-    your_name = st.text_input("What's your name?")
-    "[View the source code](https://github.com/streamlit/llm-examples/blob/main/Chatbot.py)"
-    "[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/streamlit/llm-examples?quickstart=1)"
+    st.header("Local RAG")
+    st.write(f"Generation model: `{settings.generation_model}`")
+    st.write(f"Embedding model: `{settings.embedding_model}`")
+    st.write(f"Docs folder: `{settings.documents_dir}`")
+    st.write("Scope: Northeastern international students, primarily F-1 topics.")
+    st.write("Reindex after changing documents with `python ingest.py`.")
 
-if your_name:
-    st.title("Hi there, " + your_name)
-else:
-    st.title("My Very Own Chatbot 💬")
+st.title("Chat with Local Documents")
+st.caption("Streamlit + Ollama + Chroma running entirely on your machine")
 
-st.caption("🚀 A Streamlit chatbot powered by OpenAI")
-if "messages" not in st.session_state:
-    st.session_state["messages"] = [{"role": "assistant", "content": "How can I help you?"}]
+render_messages()
 
-for msg in st.session_state.messages:
-    st.chat_message(msg["role"]).write(msg["content"])
+if prompt := st.chat_input("Ask a question about your indexed documents"):
+    st.session_state["messages"].append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.write(prompt)
 
-if prompt := st.chat_input():
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    st.chat_message("user").write(prompt)
-    msg = ollama.chat(model='llama3', messages=[{'role':'user', 'content': prompt}])['message']['content']
-    st.session_state.messages.append({"role": "assistant", "content": msg})
-    st.chat_message("assistant").write(msg)
+    answer, sources = answer_question(prompt)
+    assistant_message = {"role": "assistant", "content": answer, "sources": sources}
+    st.session_state["messages"].append(assistant_message)
+
+    with st.chat_message("assistant"):
+        st.write(answer)
+        render_sources(sources)
