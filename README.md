@@ -1,6 +1,6 @@
-# Streamlit LLM Chatbot with Local RAG
+# f1-student-legal-rag
 
-This repository runs a local Streamlit + Ollama chatbot in Docker and adds a first-pass retrieval-augmented generation workflow backed by Chroma.
+A local RAG system for Northeastern international students, focused on F-1 immigration support with source-grounded answers from OGS and official U.S. government materials.
 
 ## How to Run
 
@@ -97,23 +97,21 @@ and then ask a new question in the app.
 
 1. Add documents to `docs/`
 1. Run `python ingest.py`
-1. Ask questions in the Streamlit chat UI
+1. Ask questions through `app.py`
 1. Review the retrieved source snippets shown with each answer
 
-The first pass intentionally uses a fixed local document folder. There is no upload UI yet.
+The current app uses a fixed local document folder. There is no upload UI yet.
 
 ## Northeastern Immigration RAG Scope
 
-This repo can be used as a narrow legal-information assistant for Northeastern University
-international students, primarily F-1 topics. A good v1 source mix is:
+This repo is a narrow legal-information assistant for Northeastern University international students, primarily F-1 topics. The current source mix includes:
 
 - Northeastern OGS guidance
 - USCIS
-- SEVP/ICE
-- travel.state.gov
+- Study in the States / SEVP-style guidance
+- travel.state.gov and related official materials
 
-Keep the scope narrow. Avoid indexing general-purpose immigration law materials unless they
-directly support student workflows.
+Keep the scope narrow. Avoid indexing general-purpose immigration law materials unless they directly support student workflows.
 
 ### Recommended `docs/` layout
 
@@ -121,41 +119,36 @@ directly support student workflows.
 docs/
   northeastern_ogs/
     f1/
-      opt/
-      stem_opt/
       cpt/
-      travel/
+      employment/
       enrollment/
-      i20/
-      transfer/
       extension/
+      grace_period/
+      i20/
+      opt/
+      ssn/
+      stem_opt/
+      transfer/
+      travel/
   uscis/
     f1/
-      opt/
-      stem_opt/
       employment/
-      forms/
-  sevp_ice/
-    f1/
-      travel/
-      enrollment/
-      sevis/
-      employment/
+      forms_filing/
+      policy_manual/
+      practical_training/
+      status_change/
+  studyinthestates/
+    f1-guide/
+    policy-updates/
+    school-officials/
+    sevis-help-hub/
+    sevp-portal/
+    stem-opt-hub/
   state_gov/
-    f1/
-      visa/
-      travel/
-  regulations/
     f1/
 ```
 
-Folder names are used as default metadata during ingestion. For example,
-`docs/northeastern_ogs/f1/opt/post_completion_opt.md` will be tagged as:
-
-- `source_name=Northeastern OGS`
-- `school_specific=true`
-- `visa_type=F-1`
-- `topic=OPT`
+Folder names and filenames are used as default metadata during ingestion. For example, source, visa type, topic, and subtopic can be inferred from the path and file stem.
 
 ### Optional frontmatter for `.md` and `.txt`
 
@@ -176,27 +169,22 @@ url: https://example.edu/ogs/opt
 
 ### Current retrieval behavior
 
-The app now performs metadata-aware retrieval before similarity search. In v1 it:
+The app performs metadata-aware retrieval before similarity search. In the current version it:
 
 - assumes `F-1` if the query does not specify a visa type
-- hard-filters to Northeastern University content scope
-- detects common student topics such as `CPT`, `OPT`, `STEM_OPT`, `TRAVEL`, and `I20`
-- prefers school-specific chunks when the query mentions OGS, advisors, or Northeastern
-
-If a strict topic or school filter returns no chunks, retrieval falls back to a broader
-Northeastern + visa-type search.
+- detects common student topics such as `CPT`, `OPT`, `STEM_OPT`, `TRAVEL`, `STATUS_CHANGE`, `FORMS`, `SSN`, and `SEVIS`
+- narrows to school-specific chunks only when the query explicitly mentions OGS, Northeastern, or advisor-style intent
+- overfetches candidates and deduplicates overlapping chunks before returning the final top-k
 
 ## Import WikiText-103 for Scale Testing
 
-If you want a larger open corpus to quickly reach around 10k chunks, this repo includes a
-WikiText-103 importer.
+If you want a larger open corpus to quickly reach around 10k chunks, this repo includes a WikiText-103 importer.
 
 1. Install dependencies with `pip install -r requirements.txt`
 1. Run `python import_wikitext.py --target-chunks 10000 --overwrite`
 1. Rebuild the vector index with `python ingest.py`
 
-By default the importer writes `.txt` files into `docs/wikitext-103/` and stops once the
-estimated chunk count reaches the requested target.
+By default the importer writes `.txt` files into `docs/wikitext-103/` and stops once the estimated chunk count reaches the requested target.
 
 ## Retrieval Evaluation
 
@@ -207,5 +195,4 @@ This repo also includes a simple retrieval-only evaluation loop for the imported
 1. Rebuild the index with `python ingest.py`
 1. Run retrieval evaluation with `python eval_retrieval.py --top-k 4`
 
-The current metric is whether the expected source file is retrieved in the top-k results.
-This is a lightweight baseline for comparing chunking and retrieval changes over time.
+The current metric is whether the expected source file is retrieved in the top-k results. This is a lightweight baseline for comparing chunking and retrieval changes over time.

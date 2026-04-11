@@ -152,6 +152,66 @@ That is acceptable for this stage of the project. The system now has:
 - retrieval evaluation exists, but it is still a lightweight title-based baseline
 - Ollama integration is still split across different code paths for embedding and generation
 
+## Recent F-1 RAG Progress
+
+The project has now shifted from general course-material RAG into a narrower F-1 immigration
+assistant for Northeastern students, using a mixed corpus of:
+
+- Northeastern OGS guidance
+- USCIS pages and policy material
+- other official immigration-related sources
+
+### Metadata-aware retrieval for immigration topics
+
+The document tree under `docs/` is now organized by source and topic so ingestion can infer
+metadata such as:
+
+- `source_name`
+- `source_type`
+- `authority_level`
+- `visa_type`
+- `topic`
+- `school_specific`
+
+This metadata is stored with each chunk in Chroma and used to narrow retrieval for questions
+such as CPT, OPT, STEM OPT, travel, and status maintenance.
+
+### Retrieval bug discovered and fixed
+
+During testing, retrieval was over-favoring Northeastern OGS and sometimes failed to retrieve
+relevant USCIS chunks even when the query closely matched USCIS text.
+
+Root cause:
+
+- query parsing added a default `school_name = Northeastern University` filter
+- only Northeastern OGS documents had that metadata value
+- official sources such as USCIS were therefore excluded before vector search
+
+Fix applied:
+
+- removed the default `school_name` filter from query parsing
+- kept `visa_type` and topic-based filtering
+- preserved `school_specific = true` only for explicitly Northeastern/OGS-style queries
+
+This change allows general F-1 questions to retrieve across OGS, USCIS, and other official
+sources instead of collapsing into OGS-only retrieval.
+
+### Duplicate retrieval cleanup
+
+Another issue found during testing was that the top retrieved results could contain multiple
+near-identical chunks from the same document, especially when the user query exactly matched a
+sentence in an overlapping chunk.
+
+To improve this:
+
+- retrieval now overfetches more candidates than the final top-k
+- a post-retrieval deduplication pass removes near-duplicate results
+- adjacent chunks from the same source are treated as duplicates
+- very high text-similarity matches from the same source are also collapsed
+
+This makes the final retrieved context less repetitive and leaves more room for distinct evidence
+from other chunks or sources.
+
 ## Suggested Next Steps
 
 The next improvements should be:

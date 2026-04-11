@@ -164,6 +164,7 @@ def build_document_metadata(
 ) -> dict[str, str | int | bool]:
     relative_path = path.resolve().relative_to(root.resolve())
     path_parts = [part.lower() for part in relative_path.parts[:-1]]
+    metadata_tokens = collect_metadata_tokens(relative_path)
 
     metadata: dict[str, str | int | bool] = {
         "doc_title": humanize_title(path.stem),
@@ -173,9 +174,9 @@ def build_document_metadata(
         "school_specific": infer_school_specific(path_parts),
         "school_name": "Northeastern University" if "northeastern_ogs" in path_parts else "",
         "visa_type": infer_visa_type(path_parts),
-        "topic": infer_topic(path_parts),
-        "subtopic": infer_subtopic(path_parts),
-        "audience": infer_audience(path_parts),
+        "topic": infer_topic(metadata_tokens),
+        "subtopic": infer_subtopic(path_parts, metadata_tokens),
+        "audience": infer_audience(metadata_tokens),
         "campus_process_related": infer_school_specific(path_parts),
         "is_primary_guidance": infer_primary_guidance(path_parts),
         "effective_date": "",
@@ -205,6 +206,7 @@ def infer_source_name(path_parts: list[str]) -> str:
     mapping = {
         "northeastern_ogs": "Northeastern OGS",
         "uscis": "USCIS",
+        "studyinthestates": "Study in the States",
         "sevp_ice": "SEVP/ICE",
         "state_gov": "travel.state.gov",
         "regulations": "Federal Regulations",
@@ -220,7 +222,7 @@ def infer_source_type(path_parts: list[str]) -> str:
         return "school_guidance"
     if "uscis" in path_parts:
         return "federal_agency"
-    if "sevp_ice" in path_parts or "state_gov" in path_parts:
+    if "studyinthestates" in path_parts or "sevp_ice" in path_parts or "state_gov" in path_parts:
         return "official_guidance"
     if "regulations" in path_parts:
         return "regulation"
@@ -230,7 +232,7 @@ def infer_source_type(path_parts: list[str]) -> str:
 def infer_authority_level(path_parts: list[str]) -> str:
     if "regulations" in path_parts:
         return "regulatory_text"
-    if any(part in path_parts for part in {"uscis", "sevp_ice", "state_gov"}):
+    if any(part in path_parts for part in {"uscis", "studyinthestates", "sevp_ice", "state_gov"}):
         return "official_federal"
     if "northeastern_ogs" in path_parts:
         return "school"
@@ -242,7 +244,10 @@ def infer_school_specific(path_parts: list[str]) -> bool:
 
 
 def infer_primary_guidance(path_parts: list[str]) -> bool:
-    return any(part in path_parts for part in {"uscis", "sevp_ice", "state_gov", "regulations"})
+    return any(
+        part in path_parts
+        for part in {"uscis", "studyinthestates", "sevp_ice", "state_gov", "regulations"}
+    )
 
 
 def infer_visa_type(path_parts: list[str]) -> str:
@@ -252,16 +257,19 @@ def infer_visa_type(path_parts: list[str]) -> str:
     return "F-1"
 
 
-def infer_topic(path_parts: list[str]) -> str:
+def infer_topic(metadata_tokens: list[str]) -> str:
     topic_map = {
         "status_maintenance": "STATUS_MAINTENANCE",
+        "status_change": "STATUS_CHANGE",
         "full_time_enrollment": "FULL_TIME_ENROLLMENT",
         "reduced_course_load": "REDUCED_COURSE_LOAD",
         "i20": "I20",
         "program_extension": "PROGRAM_EXTENSION",
         "cpt": "CPT",
+        "ssn": "SSN",
         "opt": "OPT",
         "stem_opt": "STEM_OPT",
+        "practical_training": "PRACTICAL_TRAINING",
         "on_campus_employment": "ON_CAMPUS_EMPLOYMENT",
         "off_campus_employment": "OFF_CAMPUS_EMPLOYMENT",
         "travel": "TRAVEL",
@@ -270,21 +278,29 @@ def infer_topic(path_parts: list[str]) -> str:
         "grace_period": "GRACE_PERIOD",
         "employment": "EMPLOYMENT",
         "forms": "FORMS",
+        "forms_filing": "FORMS",
+        "policy_manual": "POLICY_MANUAL",
         "sevis": "SEVIS",
+        "sevp_portal": "SEVP_PORTAL",
+        "sevis_help_hub": "SEVIS_HELP_HUB",
+        "school_officials": "SCHOOL_OFFICIALS",
+        "policy_updates": "POLICY_UPDATES",
         "enrollment": "FULL_TIME_ENROLLMENT",
         "extension": "PROGRAM_EXTENSION",
         "visa": "VISA_RENEWAL",
+        "change_status": "STATUS_CHANGE",
     }
-    for part in reversed(path_parts):
-        if part in topic_map:
-            return topic_map[part]
+    for token in reversed(metadata_tokens):
+        if token in topic_map:
+            return topic_map[token]
     return "GENERAL"
 
 
-def infer_subtopic(path_parts: list[str]) -> str:
+def infer_subtopic(path_parts: list[str], metadata_tokens: list[str]) -> str:
     ignored = {
         "northeastern_ogs",
         "uscis",
+        "studyinthestates",
         "sevp_ice",
         "state_gov",
         "regulations",
@@ -295,17 +311,42 @@ def infer_subtopic(path_parts: list[str]) -> str:
     for part in reversed(path_parts):
         if part not in ignored:
             return part.replace("-", "_").upper()
+    for token in reversed(metadata_tokens):
+        if token not in ignored:
+            return token.upper()
     return "GENERAL"
 
 
-def infer_audience(path_parts: list[str]) -> str:
-    if "new_students" in path_parts:
+def infer_audience(metadata_tokens: list[str]) -> str:
+    if "new_students" in metadata_tokens:
         return "new_student"
-    if "graduation" in path_parts or "grace_period" in path_parts:
+    if "graduation" in metadata_tokens or "grace_period" in metadata_tokens:
         return "graduating_student"
-    if "opt" in path_parts or "stem_opt" in path_parts:
+    if "opt" in metadata_tokens or "stem_opt" in metadata_tokens:
         return "alumni_on_opt"
     return "current_student"
+
+
+def collect_metadata_tokens(relative_path: Path) -> list[str]:
+    tokens: list[str] = []
+    for raw_part in relative_path.parts:
+        stem = Path(raw_part).stem
+        for piece in {raw_part, stem}:
+            normalized = normalize_metadata_token(piece)
+            if not normalized:
+                continue
+            tokens.append(normalized)
+            tokens.extend(split_metadata_token(normalized))
+    return tokens
+
+
+def normalize_metadata_token(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
+    return normalized
+
+
+def split_metadata_token(value: str) -> list[str]:
+    return [piece for piece in value.split("_") if piece]
 
 
 def parse_bool(value: str) -> bool:

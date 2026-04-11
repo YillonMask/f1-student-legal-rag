@@ -1,624 +1,0 @@
-CS 6120
-Lecture 10: Attention and Transformers
-Difference between our work is simply that it’s the application of algorithms.
-
-March Job Solicitation
-Looking for roles: https://www.chronicle.studio
-Looking for roles: iGA Google
-Need your name, resume, phone number, e-mail
-Encouraged: cover letter with related experience and interest
-
-Google iGA Roles.
-SWE in MTV https://careers.google.com/jobs/results/73259092302275270-software-engineer 
-
-Chronical Studio
-Movie with Rosa Salazar
-Crazies things around there - with Chefs
-On a call with Emilia Clarke (low key, humble)
-
-Administrative
-Homework 5 and 6 are both due today! (March 23)
-Thoughts on Homework 6 (?)
-Homework 7 (your final homework) (March 30)
-Project proposals - final due next week
-Maximum Team Members (4)
-
-Quiz Performance
-AVG: 23.33333333 = 90 A-
-STD: 22.01581288
-MED: 16.66666667
-
-If you got a 0, your score would be: 86 B
-AVG: 72.67741935 = 90 A-
-STD: 19.31598692
-MED: 76
-
-If you got a 0, your score would be: 75 C
-
-Quiz 3
-AVG: 86.83615819 = 90 A-
-STD: 14.37622197
-MED: 90
-
-If you got a 0, your score would be: 23.69 F
-
-Today: Quizzes at the End (Two Questions Total!)
-Lecture: Transformers - introduction to the LLM modeling approaches
-Reading Group Videos
-This Week in ML (Who attended GTC?)
-Administrative
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: Text Summarization
-Section 4: Fine Tuning Transformers
-
-
-
-What is attention?
-“Memory is attention through time.” 			~ Alex Graves 2020
-Alex Smola’s Presentation and Video 
-
-
-
-
-Applications
-All models we use today have attention in them
-BERT
-
-Attention Modeling in Recommender Systems
-BERT Embedding Vector
-
-Aggregated across title, description, seller reviews
-Structured text, but mostly unstructured text
-Attention modeling to provide most interesting portions
-
-Section 1: The Attention Mechanism
-
-
-The Bottleneck Problem in RNNs
-The Different Types of Attention
-Attention in Sequences & Self Attention
-
-Sequence to Sequence Models
-Historically, without attention, sequence models looked like this
-Worked well, but only for small sequences (<20 steps)
-Gradients vanished beyond that
-“Bottleneck problem” - The intermediate representation z cannot encode information from all the input timesteps (i.e., all information of input sequence)
-(tokens)
-This slide was created from concepts in blog. For more about the bottleneck problem, Alex Smola has a good video that talks about the problems with Encode / Decode RNNs.
-
-
-Salient Terms Example
-“On offering to help the blind man, the man who then stole his car, had not, at that precise moment, had any evil intention, quite the contrary, what he did was nothing more than obey those feelings of generosity and altruism which, as everyone knows, are the two best traits of human nature and to be found in much more hardened criminals than this one, a simple car-thief without any hope of advancing in his profession, exploited by the real owners of this enterprise, for it is they who take advantage of the needs of the poor.” ~ Jose Saramago, “Blindness.”
-
-How far can RNNs memorize?
-https://distill.pub/2019/memorization-in-rnns/ 
-
-Attention to the Rescue
-Premise – context vector z should have access to all parts of the input sequence instead of just the last one.
-
-The Attention Mechanism
-
-Sequence to Sequence: With & Without Attention
-https://medium.com/@edloginova/attention-in-nlp-734c6fa9d983 
-
-Who’s who?
-Samy is the one on the left
-Yoshua is the one on the right
-
-Bengio - Alignment and Translation
-“Intuitively, this implements a mechanism of attention in the decoder. The decoder decides parts of the source sentence to pay attention to. By letting the decoder have an attention mechanism, we relieve the encoder from the burden of having to encode all information in the source sentence into a fixed-length vector. With this new approach, the information can be spread throughout the sequence of annotations, which can be selectively retrieved by the decoder accordingly.” 
-~ Neural machine translation by jointly learning to align and translate (2014)
-https://docs.google.com/presentation/d/1v9Z5e0pqL2uIr2VdQ9rSN9_ff_OPYL_5/edit#slide=id.g27506bc0823_0_64
-
-Yoshua Bengio
-Role: Academic researcher, “Godfather of Deep Learning”
-Position: Professor at Université de Montréal, founder of Mila
-Fame: 2018 Turing Award (with Hinton & LeCun)
-Work: Fundamental research on neural networks, deep learning theory, language models, attention, generative models
-Public Voice: AI ethics, governance, responsible AI
-Samy Bengio
-Role: Industry-focused ML research leader
-Past Positions: Senior research director at Google Brain → Apple → VP of AI Research at ServiceNow
-Work: Led teams working on sequence models, deep learning systems, and production ML
-Known For: High-impact applied work, leadership at major AI companies, and his public support of Gebru/Mitchell during their Google conflict
-
-Section 1: The Attention Mechanism
-
-
-The Bottleneck Problem in RNNs
-The Different Types of Attention
-Attention in Sequences & Self Attention
-
-Implicit vs Explicit Attention
-"implicit attention" refers to the network's natural tendency to focus on relevant parts of the input data without explicitly calculating attention weights, while "explicit attention" involves a dedicated mechanism within the network that explicitly calculates attention weights to selectively focus on specific parts of the input data, often used in tasks like machine translation where specific parts of a sentence need to be prioritized.
-
-IMPLICIT - The model does not have an explicit attention module, but it still implicitly learns to focus on the most relevant parts of the input. CNN/RNN/LSTM/
-
-
-
-
-
-Historically → Hard Attention
-Sampling-based approach → REINFORCE (or reinforcement learning) algorithms
-Hard attention cannot be differentiated (and disallows gradient descent)
-Soft attention means that the function varies smoothly over its domain and, as a result, it is differentiable.
-https://theaisummer.com/attention/ 
-
-Definition
-
-A differentiable attention mechanism that computes a weighted average over all input positions.
-
-Attention weights are continuous (usually via softmax).
-
-✔ Key Properties
-End-to-end differentiable → trained with backpropagation
-Deterministic output
-Uses all tokens, just with different weights
-Computationally: O(n²) for transformers
-✔ Pros
-Easy to train
-Stable gradients
-Allows visualization of weights
-
-✔ Cons
-Always attends to every token (even if weight is tiny)
-Can be computationally heavy for long sequences
-
-✔ Examples
-All standard Transformer models
-Bahdanau / Luong seq2seq attention
-Vision Transformers
-
-
-SOFT: A differentiable attention mechanism that computes a weighted average over all input positions.
-HARD: A discrete attention mechanism that selects one (or a few) input positions to focus on.
-Uses sampling or argmax instead of softmax averaging.
-Non-differentiable → requires REINFORCE, Gumbel-softmax, or other tricks
-Soft attention is like scanning all words but focusing more on some than others.Hard attention is like pointing to a single word and ignoring the rest
-
-HARD ATTENTION (REINFORCE)Many neural networks are trained with backpropagation, which requires:* A differentiable function* Continuous outputs
-BUT…* Hard attention selects a token (discrete), not a weighted average* Sampling from a distribution is not differentiable
-So we need something else → policy gradient methods. REINFORCE is the simplest policy gradient algorithm:The learning rule is: ∇θJ(θ)=E[ R ∇θlog⁡pθ(a)]\nabla_\theta J(\theta) = \mathbb{E}\big[\, R \, \nabla_\theta \log p_\theta(a) \big]∇θ​J(θ)=E[R∇θ​logpθ​(a)]. OR Grad J(theta) = E[R Grad log p_theta(a)]
-That looks scary — here’s what it really means:
-Your model picks an action aaa (e.g., selects a word to attend to)
-You run the model and get a reward RRR (e.g., did the translation improve?)
-If reward is high: increase probability of action taken
-If reward is low: decrease probability of that action
-The update is literally:
-“Did that sampled action help? Then make it more likely next time.”
-
-
-In machine translation, visualize attention of a trained network using a heatmap. 
-Scores are computed (& optimized) dynamically
-On off-diagonal → learned to swap the order of words
-Think as a (soft) alignment between words. 
-Attention as a Trainable Weight
-
-Soft Alignment in Attention (and its Application)
-
-On Distances and Dot Products
-Why do we use dot products to denote similarity / attention?
-Element-wise multiplication and the sum over products
-Vector / vector linear algebra multiplication
-Cosine distance / similarity without normalization
-On the relationship between cosine similarity and Euclidean L2 distance
-\ell_2\text{-distance} = \| \textbf{x} - \textbf{y}\|_2 = \sqrt{\sum_i (x_i - y_i)^2}
-\text{cos-sim} = \frac{\textbf{x}\cdot \textbf{y}}{\|\textbf{x}\|\|\textbf{y}\|}
-
-
-
-Section 1: The Attention Mechanism
-
-
-The Bottleneck Problem in RNNs
-The Different Types of Attention
-Attention in Sequences & Self Attention
-
-Recurrent Neural Network Attention Modeling
-Context vectorWeight values
-
-
-
-
-where
-Read this slide from bottom to top
-
-Let’s break that down (from bottom up)
-Alignment of how well inputs around j and i match.
-
-A model that determines the relative importance of
-each contributions.
-
-
-And the application of that as a soft assignment
-Taken from https://arxiv.org/pdf/1409.0473, page 3
-
-Self Attention
-
-Self Attention to Discern Meaning
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: Text Summarization
-Section 4: Fine Tuning Transformers
-
-
-
-Self-Attention Mechanism
-https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)#History 
-
-Section 2: The Transformer Module
-
-
-Overview of the Transformer & T5
-The Full Transformer: Encoder + Decoder
-Attention - The Essential Block
-Elements of the Transformer Module
-
-Originally Used for Machine Translation
-Encoder / Decoder Architecture
-Heavy Use of Multi-Head Attention
-Positional Encoding Added to Inputs
-Added bells and whistles: stacking on each other
-The Transformer Network Architecture
-
-Some Famous Transformers
-
-Some Applications of Transformers Today
-
-The T5 Transformer
-Actually, in the T5 paper (“Exploring the Limits of Transfer Learning …”) they fine-tune on five downstream tasks / benchmarks. Here they are:
-GLUE (natural language understanding / classification) arXiv+2Medium+2
-SuperGLUE (a harder NLU benchmark) khyeyoon.github.io+2arXiv+2
-CNN / Daily Mail (abstractive summarization) khyeyoon.github.io+1
-SQuAD (question answering) arXiv+1
-WMT translation (English ↔ German, French, Romanian) arXiv+1
-
-
-Summarization
-
-Section 2: The Transformer Module
-
-
-Overview of the Transformer & T5
-The Full Transformer: Encoder + Decoder
-Attention - The Essential Block
-Elements of the Transformer Module
-
-Originally Used for Machine Translation
-Encoder / Decoder Architecture
-Heavy Use of Multi-Head Attention
-Positional Encoding Added to Inputs
-Added bells and whistles: stacking on each other
-The Transformer Network Architecture
-
-The Transformer Encoder
-
-The Transformer Decoder
-
-Transformer: Encoder
-Embeddings
-Multi-head Attention
-Add & Norm
-Add & Norm
-Feed Forward
-positional encoding
-input sentence / paragraph: create representation
-sentence gets embedded, add positional encoding
-○ (vectors representing {0, 1, … K} )
-multi-head attention looks at previous words
-feed-forward layer with ReLU
-○ that’s where most parameters are!
-residual connection with layer normalization
-repeat N times and representations
-representations
-
-Transformer: Decoder
-Embeddings
-Masked Multi-head Attention
-Add & Norm
-Add & Norm
-Feed Forward
-Linear
-Softmax
-positional encoding
-output probabilities
-input sentence / paragraph: predict the next word
-sentence gets embedded, add positional encoding
-○ (vectors representing {0, 1, … K} )
-multi-head attention looks at previous words
-feed-forward layer with ReLU
-○ that’s where most parameters are!
-residual connection with layer normalization
-repeat N times
-dense layer and softmax for output
-
-Section 2: The Transformer Module
-
-
-Overview of the Transformer & T5
-The Full Transformer: Encoder + Decoder
-Attention - The Essential Block
-Elements of the Transformer Module
-
-Transformer: Multi-head Attention
-Full encoding multi-head attention is parallelizable across heads
-
-Provides diverse review of past words and how they apply to the next predicted
-
-Basic building block is scaled dot product attention, the initial model
-
-Scaled Dot Product Attention
-
-Queries, Keys, and Values
-
-Scaled Dot Product Attention
-dk
-t
-s
-t
-s
-Q
-K
-=
-how much query t should pay attention to key s
-
-Scaled Dot Product Attention
-t
-s
-weight contributions from other parts of sequence
-s
-dk
-=        t
-dk
-V
-
-Attention Pictorial
-
-Multi-Head Attention: Done Over Multiple Heads
-
-Multi-Head Attention Parameterization
-Update slide “Linear” = Dense
-
-Multi-Head Attention
-
-Multi-Head Attention: Final Model
-Can be parallelized in computation
-
-Multi-Head Attention: What Each Head Does
-
-Final Dimensions of Multi-head Attention
-
-Multi-head Attention
-Multi-head Attention Models attend to information from different representations
-Computations can be parallelized (for each one of the heads)
-Similar computational cost to single head attention
-
-Section 2: The Transformer Module
-
-
-Overview of the Transformer & T5
-The Full Transformer: Encoder + Decoder
-Attention - The Essential Block
-Elements of the Transformer Module
-
-Need to consider where we are in the sentence
-Transformer: Positional Encoding
-
-Positional Encoding
-
-Transformer: Masking with the Decoder
-Embeddings
-Masked Multi-head Attention
-Add & Norm
-Add & Norm
-Feed Forward
-Linear
-Softmax
-positional encoding
-output probabilities
-
-Encoder / Decoder - Self Attention
-Every word attends to every other word in the sequence. Allows for contextual representations of the words
-
-Masked Self Attention
-
-Applying the Mask
-
-T10 Lab 1
-
-T10 Lab 2
-
-T10 Lab 3
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: Text Summarization
-Section 4: Fine Tuning Transformers
-
-
-
-Text Summarization Problem
-
-Tokenizing and Model Input
-
-Loss Function is Over the Summary
-Sometimes can be non-zero for the article
-
-Inferring the Summary from the Article and Model
-
-Summary of Summarization
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: Text Summarization
-Section 4: Fine Tuning Transformers
-
-
-
-Question and Answering
-
-Transfer Learning
-
-BERT - Bidirectionality
-
-BERT - Formalizing the Input
-
-BERT: Tokens and Inputs
-The [CLS] Token: BERT uses a special token at the very beginning of the sequence called [CLS] (Classification). By the time the data passes through all the layers, the vector for this token is intended to represent the "meaning" of the entire pair.
-
-The Binary Choice: That single vector is fed into a simple classifier that spits out one of two labels. Because there are only two possible categories (Correct Follower vs. Random), Binary Cross Entropy Loss is the mathematically appropriate way to measure how "wrong" the model's guess was.
-
-BERT Objective
-When BERT is trained, it is fed pairs of sentences. The model must decide:
-IsNext: Does Sentence $B$ actually follow Sentence $A$ in the original source text?
-NotNext: Is Sentence $B$ just a random sentence pulled from elsewhere in the dataset?
-
-
-Modeling Algorithms
-
-Desirable Goals
-
-Multi-Task T5 Tags
-
-Graveyard
-
-References
-C4W2 - Recurrence vs Transformers
-C4W3 - Question and Answering
-
-Section 2: The Transformer Module
-
-
-Overview of the Transformer & T5
-Multi-Head Attention - The Foundation
-The Architecture of the Transformer
-Attention in Sequences & Self Attention
-
-Masked Self Attention
-https://www.coursera.org/learn/attention-models-in-nlp/home/week/2 
-
-Implementing Self Attention
-https://sebastianraschka.com/blog/2023/self-attention-from-scratch.html 
-
-Multihead Attention
-https://medium.com/analytics-vidhya/https-medium-com-understanding-attention-mechanism-natural-language-processing-9744ab6aed6a 
-
-https://medium.com/@Suraj_Yadav/why-we-use-multiple-attention-head-in-transformer-62a9afb01461#:~:text=In%20summary%2C%20the%20use%20of,relationships%20and%20dependencies%20within%20the
-
-
-The Transformer Unit
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: Large Language Models
-
-
-
-Review of software to be aware of (as of Spring 2025)
-huggingface - set of pre-trained models (e.g., pytorch / tensorflow) that we can easily pull with transformers library
-langchain - interfacing api that 
-ollama - packages that allow you to leverage LLMs locally
-unsloth - python libraries that allow you to fine-tune LLMs at scale, using a variety of techniques, including quantization and LoRA
-https://www.youtube.com/watch?v=vVGTegRvXg8
-
-
-Build Your Own Chatbot App
-OllamaDocker Container
-Llama 3
-StreamlitDocker Container
-Database
-Articles
-Front End Serving(link)
-
-Today’s Lab
-Follow instructions to serve your own Llama 3 Chatbot via Streamlit front end.
-
-Attention in Encoder / Decoder
-
-Tradeoffs in Attention
-Soft versus Hard Attention
-Implicit versus Explicit Attention
-Soft vs Hard vs Implicit vs Explicit, introduced here.
-
-Hard Attention
-
-
-How Attention Works in Deep Learning
-https://theaisummer.com/attention/
-
-The Many Types of Attention Mechanisms
-
-Attention and Transformers
-Section 0: Administrivia
-Section 1: The Attention Mechanism
-Section 2: The Transformer Module
-Section 3: The BERT Model
-Section 4: Large Language Models
-
-
-
-What’s a Large Language Model?
-
-Large Language Models
-ChatGPT, Generative Pretrained Transformer
-GPT-1 (2018): 117M Parameters
-GPT-2 (2019): 1.5B Parameters
-GPT-3 (2020): 175B Parameters
-GPT-3.5 (2022): 150B Parameters
-GPT-4 (2023): 1.8T Parameters (120 Layers)
-
-Palm2 (1.3T)
-BARD (137B), PalmSec (), Codey (280B), Imagen (30B), Chirp
-Llama Series
-Llama 2 (2023 - 7B, 13B, 70B)
-Llama 3 (2024 - 8B, 70B)
-Llama 3 (In DEV > 400B exact number not yet available)
-The training data was curated and preprocessed by OpenAI to remove personally identifiable information and minimize biases. The data included 570 GB of text, which is equivalent to 300 billion words. 
-
-GPT-4 handles images. GPT-4 also has a longer memory than previous versions. While GPT-3.5's short-term memory is around 8,000 words, GPT-4's short-term memory extends to around 64,000 words, which is expected to grow to 128,000 in the coming weeks.
-
-—---------------------------------------------- Google AI
-BARD: PaLM 2 and I both use the Pathways Language Model (PaLM) architecture, but there are some differences in the way that we are implemented. PaLM 2 uses a larger number of parameters and a more complex architecture than I do. This means that PaLM 2 is able to learn more complex patterns in the data, but it also requires more computational resources to run.
-
-PaLM 2 and I both perform well on a variety of tasks, but there are some areas where one of us may be better than the other. For example, PaLM 2 is better at generating creative text formats and understanding multilingual text, while I am better at providing factual and informative answers to your questions.
-
-
-
-
-
-Codey is an LLM specifically designed for understanding and generating code. It can be used to write different kinds of code, such as Python, C++, and JavaScript. Codey is still under development, but it has already been used to generate code for a variety of tasks, such as building websites and mobile apps.
-
-Imagen is an LLM specifically designed for generating images from text descriptions. It can be used to create a wide variety of images, such as landscapes, portraits, and abstract art. Imagen is still under development, but it has already been used to generate images that are both realistic and creative.
-
-Chirp is an LLM specifically designed for understanding and generating speech. It can be used to transcribe speech, translate speech, and generate different kinds of speech outputs, such as poems, code, and scripts. Chirp is still under development, but it has already been used to generate speech that is both natural and human-like.
-
-
-Tuning LLMs for Yourself
-Catastrophic Forgetting
-Have it read some documents
-https://huggingface.co/blog/lora
-https://huggingface.co/blog/peft
-https://etsy.slack.com/archives/C2X1T1NLC/p1682341201627929
-
-
-Decoding LLMs
-Greedy
-Beam Search
-Random Sampling
-Temperature
-Top-K Sampling
-Nucleus Sampling
-

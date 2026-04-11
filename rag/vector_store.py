@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from math import isnan
 
 import chromadb
@@ -70,6 +71,7 @@ def retrieve_context(
 ) -> list[dict]:
     collection = get_collection()
     limit = top_k or settings.retrieval_top_k
+    candidate_limit = max(limit * 3, limit)
 
     try:
         query_embedding = embed_texts([query])[0]
@@ -79,11 +81,11 @@ def retrieve_context(
     if query_profile is None:
         results = collection.query(
             query_embeddings=[query_embedding],
-            n_results=limit,
+            n_results=candidate_limit,
             include=["documents", "metadatas", "distances"],
         )
     else:
-        results = query_with_fallback(collection, query_embedding, limit, query_profile)
+        results = query_with_fallback(collection, query_embedding, candidate_limit, query_profile)
 
     documents = results.get("documents", [[]])[0]
     metadatas = results.get("metadatas", [[]])[0]
@@ -112,7 +114,7 @@ def retrieve_context(
             }
         )
 
-    return records
+    return deduplicate_records(records, limit)
 
 
 def query_with_fallback(collection, query_embedding: list[float], limit: int, profile: QueryProfile):
@@ -139,12 +141,63 @@ def query_with_fallback(collection, query_embedding: list[float], limit: int, pr
 
 
 def build_where_clause(filters: dict[str, str | bool]) -> dict:
-    where: dict[str, str | bool] = {}
+    clauses: list[dict[str, str | bool]] = []
     for key, value in filters.items():
         if value in {"", None}:
             continue
-        where[key] = value
-    return where
+        clauses.append({key: value})
+
+    if not clauses:
+        return {}
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$and": clauses}
+
+
+def deduplicate_records(records: list[dict], limit: int) -> list[dict]:
+    selected: list[dict] = []
+
+    for record in records:
+        if is_duplicate_record(record, selected):
+            continue
+        selected.append(record)
+        if len(selected) >= limit:
+            break
+
+    if len(selected) < limit:
+        for record in records:
+            if record in selected:
+                continue
+            selected.append(record)
+            if len(selected) >= limit:
+                break
+
+    return selected
+
+
+def is_duplicate_record(candidate: dict, selected: list[dict]) -> bool:
+    for existing in selected:
+        if candidate["source"] != existing["source"]:
+            continue
+        if are_adjacent_chunks(candidate, existing):
+            return True
+        if text_similarity(candidate["text"], existing["text"]) >= 0.9:
+            return True
+    return False
+
+
+def are_adjacent_chunks(left: dict, right: dict) -> bool:
+    left_chunk = left.get("chunk")
+    right_chunk = right.get("chunk")
+    if not isinstance(left_chunk, int) or not isinstance(right_chunk, int):
+        return False
+    return abs(left_chunk - right_chunk) <= 1
+
+
+def text_similarity(left: str, right: str) -> float:
+    if not left or not right:
+        return 0.0
+    return SequenceMatcher(a=left, b=right).ratio()
 
 
 def build_chunk_metadata(chunk: Chunk) -> dict[str, str | int]:

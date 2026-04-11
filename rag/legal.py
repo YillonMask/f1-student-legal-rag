@@ -19,6 +19,10 @@ TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
     "ON_CAMPUS_EMPLOYMENT": ("on-campus", "on campus", "student employment"),
     "OFF_CAMPUS_EMPLOYMENT": ("off-campus", "off campus", "work off campus"),
     "STATUS_MAINTENANCE": ("maintain status", "status violation", "lawful status"),
+    "STATUS_CHANGE": ("change of status", "change status", "change to f-1", "i-539"),
+    "SSN": ("ssn", "social security number", "social security"),
+    "FORMS": ("i-765", "i-539", "i-907", "form i-20", "form ds-2019"),
+    "SEVIS": ("sevis", "sevp portal", "sevis record"),
 }
 
 
@@ -32,7 +36,7 @@ class QueryProfile:
 
 def infer_query_profile(query: str) -> QueryProfile:
     lowered = query.lower()
-    filters: dict[str, str | bool] = {"school_name": "Northeastern University"}
+    filters: dict[str, str | bool] = {}
     assumptions: list[str] = []
     explicit_visa_type = False
 
@@ -77,4 +81,3 @@ def detect_topic(lowered_query: str) -> str | None:
         if any(keyword in lowered_query for keyword in keywords):
             return topic
     return None
-

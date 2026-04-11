@@ -15,8 +15,8 @@ class Settings:
     embedding_model: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text")
     collection_name: str = os.getenv("CHROMA_COLLECTION", "local-rag-docs")
     retrieval_top_k: int = int(os.getenv("RAG_TOP_K", "4"))
-    chunk_size: int = int(os.getenv("RAG_CHUNK_SIZE", "900"))
-    chunk_overlap: int = int(os.getenv("RAG_CHUNK_OVERLAP", "150"))
+    chunk_size: int = int(os.getenv("RAG_CHUNK_SIZE", "500"))
+    chunk_overlap: int = int(os.getenv("RAG_CHUNK_OVERLAP", "100"))
     documents_dir: Path = BASE_DIR / "docs"
     vector_store_dir: Path = BASE_DIR / "data" / "chroma"
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from time import perf_counter
+
 import ollama
 import streamlit as st
 
@@ -19,6 +21,8 @@ def init_session_state() -> None:
                 ),
             }
         ]
+    if "current_search_metric" not in st.session_state:
+        st.session_state["current_search_metric"] = None
 
 
 def render_sources(sources: list[dict]) -> None:
@@ -113,7 +117,8 @@ def format_page_range(source: dict) -> str | None:
     return f"pages {page_start}-{page_end}"
 
 
-def answer_question(prompt: str) -> tuple[str, list[dict]]:
+def answer_question(prompt: str) -> tuple[str, list[dict], float]:
+    started_at = perf_counter()
     query_profile = infer_query_profile(prompt)
     try:
         sources = retrieve_context(
@@ -122,13 +127,14 @@ def answer_question(prompt: str) -> tuple[str, list[dict]]:
             query_profile=query_profile,
         )
     except VectorStoreNotReady as exc:
-        return str(exc), []
+        return str(exc), [], perf_counter() - started_at
 
     if not sources:
         return (
             "I could not find any relevant indexed document chunks for that question. "
             "Add documents to `docs/` and rerun `python ingest.py` if needed.",
             [],
+            perf_counter() - started_at,
         )
 
     response = ollama.chat(
@@ -136,13 +142,34 @@ def answer_question(prompt: str) -> tuple[str, list[dict]]:
         messages=build_chat_history(sources, prompt, query_profile),
     )
     answer = response["message"]["content"]
-    if query_profile.assumptions:
-        answer = "\n".join([*query_profile.assumptions, "", answer])
-    return answer, sources
+    return answer, sources, perf_counter() - started_at
+
+
+def render_search_metrics() -> None:
+    metric = st.session_state.get("current_search_metric")
+    st.subheader("Search Times")
+    if not metric:
+        st.caption("No search yet.")
+        return
+
+    st.caption(f"{metric['seconds']:.2f}s")
+    st.write(metric["query"])
 
 
 st.set_page_config(page_title="Local RAG Chat", page_icon=":books:", layout="wide")
 init_session_state()
+
+prompt = st.chat_input("Ask a question about your indexed documents")
+
+if prompt:
+    st.session_state["messages"].append({"role": "user", "content": prompt})
+    answer, sources, elapsed_seconds = answer_question(prompt)
+    assistant_message = {"role": "assistant", "content": answer, "sources": sources}
+    st.session_state["messages"].append(assistant_message)
+    st.session_state["current_search_metric"] = {
+        "query": prompt,
+        "seconds": elapsed_seconds,
+    }
 
 with st.sidebar:
     st.header("Local RAG")
@@ -151,21 +178,9 @@ with st.sidebar:
     st.write(f"Docs folder: `{settings.documents_dir}`")
     st.write("Scope: Northeastern international students, primarily F-1 topics.")
     st.write("Reindex after changing documents with `python ingest.py`.")
+    render_search_metrics()
 
 st.title("Chat with Local Documents")
 st.caption("Streamlit + Ollama + Chroma running entirely on your machine")
 
 render_messages()
-
-if prompt := st.chat_input("Ask a question about your indexed documents"):
-    st.session_state["messages"].append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.write(prompt)
-
-    answer, sources = answer_question(prompt)
-    assistant_message = {"role": "assistant", "content": answer, "sources": sources}
-    st.session_state["messages"].append(assistant_message)
-
-    with st.chat_message("assistant"):
-        st.write(answer)
-        render_sources(sources)

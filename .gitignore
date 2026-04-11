@@ -4,3 +4,5 @@ data
 .streamlit/
 __pycache__/
 *.pyc
+.DS_Store
+docs/.obsidian/
