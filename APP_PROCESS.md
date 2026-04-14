@@ -212,6 +212,55 @@ To improve this:
 This makes the final retrieved context less repetitive and leaves more room for distinct evidence
 from other chunks or sources.
 
+## GCP Deployment (April 13, 2026)
+
+### Overview
+
+The app was deployed to Google Cloud Platform for remote access and demo purposes.
+
+### Infrastructure
+
+- **Instance name:** `rag-server-b`
+- **Zone:** `us-central1-b`
+- **Machine type:** `g2-standard-4`
+- **GPU:** NVIDIA L4 (24GB VRAM, 300 GB/s bandwidth)
+- **Disk:** 100GB pd-balanced (boot disk, preserves ChromaDB across stop/start)
+- **Static IP:** `34.68.12.22` (permanent, won't change on restart)
+- **App URL:** http://34.68.12.22/
+
+### Stack on Instance
+
+- Docker 29.4.0 with NVIDIA container toolkit
+- Ollama (llama3 + nomic-embed-text models downloaded)
+- Streamlit on port 8501
+- Nginx reverse proxy on port 80 → 8501
+- ChromaDB index: **85,913 chunks** pre-built on disk (no need to re-run `ingest.py`)
+
+### Key Fixes Applied During Deployment
+
+- Deep Learning VM image updated from deprecated `common-cu121-ubuntu-2204` to `common-cu128-ubuntu-2204-nvidia-570`
+- Switched GPU from T4 (exhausted across all zones) to L4
+- Migrated from `us-central1-a` to `us-central1-b` due to zone resource exhaustion
+- Fixed `OLLAMA_HOST` env var: container was passing `0.0.0.0:11434` (no `http://` prefix) causing Python client failures — fixed in `docker-startup` to always pass `-e OLLAMA_HOST=http://127.0.0.1:11434`
+- Installed Docker and Nginx manually (not pre-installed on the Deep Learning VM image)
+- Fixed Windows CRLF line endings on shell scripts after SCP transfer
+
+### Instance Management
+
+To stop the instance (save credits, disk and ChromaDB preserved):
+```
+gcloud compute instances stop rag-server-b --zone=us-central1-b --project=nlp-26spring
+```
+
+To start for demo:
+```
+gcloud compute instances start rag-server-b --zone=us-central1-b --project=nlp-26spring
+```
+
+### Performance Note
+
+Response time on GCP (~52s) is slower than local (~10s). Both the L4 and local RTX 4070 have similar memory bandwidth specs in theory, but the RTX 4070 (504 GB/s GDDR6X) significantly outperforms the L4 (300 GB/s GDDR6) for single-user LLM inference, which is memory-bandwidth bound.
+
 ## Suggested Next Steps
 
 The next improvements should be:

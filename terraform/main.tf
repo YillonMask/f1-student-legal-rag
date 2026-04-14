@@ -44,7 +44,7 @@ resource "google_compute_instance" "rag_instance" {
     initialize_params {
       # Deep Learning VM image with CUDA 12.1 and Ubuntu 22.04
       # Pre-installed with Docker, Nvidia drivers, and container toolkit
-      image = "projects/deeplearning-platform-release/global/images/family/common-cu121-ubuntu-2204"
+      image = "projects/deeplearning-platform-release/global/images/family/common-cu128-ubuntu-2204-nvidia-570"
       size  = 100
       type  = "pd-balanced"
     }

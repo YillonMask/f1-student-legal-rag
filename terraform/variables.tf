@@ -7,23 +7,23 @@ variable "project_id" {
 variable "region" {
   description = "The GCP region"
   type        = string
-  default     = "us-west1"
+  default     = "us-central1"
 }
 
 variable "zone" {
   description = "The GCP zone"
   type        = string
-  default     = "us-west1-b"
+  default     = "us-central1-a"
 }
 
 variable "machine_type" {
   description = "The machine type for the instance"
   type        = string
-  default     = "n1-standard-4"
+  default     = "g2-standard-4"
 }
 
 variable "gpu_type" {
   description = "The GPU type"
   type        = string
-  default     = "nvidia-tesla-t4"
+  default     = "nvidia-l4"
 }
