@@ -15,6 +15,47 @@ class VectorStoreNotReady(RuntimeError):
     """Raised when the persistent Chroma collection has not been initialized."""
 
 
+# Topic-specific expansion terms appended to the query before embedding.
+# Short, generic questions ("How long is the STEM OPT Extension?") embed poorly against
+# detailed procedural documents.  Adding a few anchor terms shifts the query embedding
+# closer to the relevant chunk space without requiring a full HyDE LLM call.
+_TOPIC_EXPANSION: dict[str, str] = {
+    "STEM_OPT": "STEM OPT extension 24 months period duration F-1 student training",
+    "OPT": "optional practical training EAD employment authorization period",
+    "CPT": "curricular practical training authorization work internship",
+    "TRAVEL": "travel signature re-entry documents visa I-20 passport",
+    "SSN": "social security number application eligibility card",
+    "PROGRAM_EXTENSION": "program extension I-20 deadline request end date",
+    "ON_CAMPUS_EMPLOYMENT": "on-campus employment hours limit work student",
+    "SEVIS": "SEVIS record status F-1 student transfer",
+    "I20": "I-20 form student visa document",
+    "GRACE_PERIOD": "grace period days completion program F-1",
+    "REDUCED_COURSE_LOAD": "reduced course load RCL underload academic",
+    "FULL_TIME_ENROLLMENT": "full-time enrollment credits minimum course load F-1",
+    "OFF_CAMPUS_EMPLOYMENT": "off-campus employment authorization economic hardship F-1",
+    "STATUS_MAINTENANCE": "F-1 status maintain violation enrollment requirement",
+    "VISA_RENEWAL": "visa renewal stamp consular interview waiver F-1",
+    "SEVIS_TRANSFER": "SEVIS transfer school change I-20",
+}
+
+
+_SHORT_QUERY_THRESHOLD = 10  # word count
+
+
+def _expand_query(query: str, topic: str | None) -> str:
+    """Expand short queries with topic anchor terms for better embedding.
+
+    Long queries (>10 words) are already specific enough — adding expansion
+    terms dilutes their focus and can push the embedding away from the
+    relevant chunk.  Short queries benefit because they have too little
+    signal for the embedding model.
+    """
+    if len(query.split()) > _SHORT_QUERY_THRESHOLD:
+        return query
+    expansion = _TOPIC_EXPANSION.get(topic or "", "")
+    return f"{query} {expansion}" if expansion else query
+
+
 def get_client() -> chromadb.PersistentClient:
     settings.vector_store_dir.mkdir(parents=True, exist_ok=True)
     return chromadb.PersistentClient(path=str(settings.vector_store_dir))
@@ -71,10 +112,11 @@ def retrieve_context(
 ) -> list[dict]:
     collection = get_collection()
     limit = top_k or settings.retrieval_top_k
-    candidate_limit = max(limit * 3, limit)
+    candidate_limit = max(limit * 5, 25)
 
     try:
-        query_embedding = embed_texts([query])[0]
+        expanded = _expand_query(query, query_profile.topic if query_profile else None)
+        query_embedding = embed_texts([expanded])[0]
     except OllamaAPIError as exc:
         raise VectorStoreNotReady(str(exc)) from exc
 
@@ -85,7 +127,7 @@ def retrieve_context(
             include=["documents", "metadatas", "distances"],
         )
     else:
-        results = query_with_fallback(collection, query_embedding, candidate_limit, query_profile)
+        results = _two_pool_merge(collection, query_embedding, candidate_limit, query_profile)
 
     documents = results.get("documents", [[]])[0]
     metadatas = results.get("metadatas", [[]])[0]
@@ -117,41 +159,100 @@ def retrieve_context(
     return deduplicate_records(records, limit)
 
 
-def query_with_fallback(collection, query_embedding: list[float], limit: int, profile: QueryProfile):
-    filters = build_where_clause(profile.filters)
-    result = collection.query(
+def _two_pool_merge(
+    collection, query_embedding: list[float], limit: int, profile: QueryProfile,
+) -> dict:
+    """Merge a topic-filtered pool with an unfiltered pool for best of both worlds.
+
+    The filtered pool narrows the search to the detected topic — this gives
+    high-precision hits when the metadata is correct.  The unfiltered pool
+    provides recall for cross-topic queries (e.g. "CPT start date → SSN doc")
+    and cases where topic tagging is still imperfect.
+
+    The filtered pool's results are placed first, followed by any unfiltered
+    results not already in the filtered set, preserving each pool's internal
+    distance ordering.
+    """
+    topic = profile.topic
+    source_name = profile.filters.get("source_name")
+
+    # ── Pool 1: topic-filtered (high precision) ──────────────────────────
+    all_topics = list(profile.all_topics) if profile.all_topics else ([topic] if topic else [])
+    filtered_results = None
+    if all_topics or source_name:
+        where = _build_topic_where(all_topics, source_name)
+        if where:
+            try:
+                filtered_results = collection.query(
+                    query_embeddings=[query_embedding],
+                    n_results=limit,
+                    include=["documents", "metadatas", "distances"],
+                    where=where,
+                )
+            except Exception:
+                filtered_results = None
+
+    # ── Pool 2: unfiltered (high recall) ─────────────────────────────────
+    unfiltered_results = collection.query(
         query_embeddings=[query_embedding],
         n_results=limit,
         include=["documents", "metadatas", "distances"],
-        where=filters,
     )
 
-    if result.get("documents", [[]])[0]:
-        return result
+    # ── Merge: filtered first, then unfiltered extras ────────────────────
+    if not filtered_results or not filtered_results.get("ids", [[]])[0]:
+        return unfiltered_results
 
-    fallback_filters = profile.filters.copy()
-    fallback_filters.pop("topic", None)
-    fallback_filters.pop("school_specific", None)
-    return collection.query(
-        query_embeddings=[query_embedding],
-        n_results=limit,
-        include=["documents", "metadatas", "distances"],
-        where=build_where_clause(fallback_filters),
-    )
+    filtered_ids = set(filtered_results["ids"][0])
+    merged_ids = list(filtered_results["ids"][0])
+    merged_docs = list(filtered_results["documents"][0])
+    merged_meta = list(filtered_results["metadatas"][0])
+    merged_dist = list(filtered_results["distances"][0])
+
+    for uid, doc, meta, dist in zip(
+        unfiltered_results["ids"][0],
+        unfiltered_results["documents"][0],
+        unfiltered_results["metadatas"][0],
+        unfiltered_results["distances"][0],
+    ):
+        if uid not in filtered_ids:
+            merged_ids.append(uid)
+            merged_docs.append(doc)
+            merged_meta.append(meta)
+            merged_dist.append(dist)
+            filtered_ids.add(uid)
+
+    return {
+        "ids": [merged_ids],
+        "documents": [merged_docs],
+        "metadatas": [merged_meta],
+        "distances": [merged_dist],
+    }
 
 
-def build_where_clause(filters: dict[str, str | bool]) -> dict:
-    clauses: list[dict[str, str | bool]] = []
-    for key, value in filters.items():
-        if value in {"", None}:
-            continue
-        clauses.append({key: value})
-
-    if not clauses:
+def _build_topic_where(
+    topics: list[str], source_name: str | None = None,
+) -> dict:
+    """Build a ChromaDB where clause for multi-topic OR + optional source_name."""
+    if not topics and not source_name:
         return {}
-    if len(clauses) == 1:
-        return clauses[0]
-    return {"$and": clauses}
+
+    # Topic clause: single $eq or $or for multiple topics
+    topic_clause: dict | None = None
+    if len(topics) == 1:
+        topic_clause = {"topic": {"$eq": topics[0]}}
+    elif len(topics) > 1:
+        topic_clause = {"$or": [{"topic": {"$eq": t}} for t in topics]}
+
+    # Source name clause
+    source_clause: dict | None = None
+    if source_name:
+        source_clause = {"source_name": {"$eq": source_name}}
+
+    # Combine
+    if topic_clause and source_clause:
+        return {"$and": [topic_clause, source_clause]}
+    return topic_clause or source_clause or {}
 
 
 def deduplicate_records(records: list[dict], limit: int) -> list[dict]:

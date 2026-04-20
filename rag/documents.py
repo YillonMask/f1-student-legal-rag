@@ -258,41 +258,54 @@ def infer_visa_type(path_parts: list[str]) -> str:
 
 
 def infer_topic(metadata_tokens: list[str]) -> str:
-    topic_map = {
+    # Specific (often bigram) tokens are checked first via PRIORITY_TOPIC_MAP so they
+    # can override a more-general match that appears later in the token list.
+    # e.g. "stem_opt" (bigram from "f1_stem_opt_extension") beats bare "extension" → PROGRAM_EXTENSION.
+    PRIORITY_TOPIC_MAP: dict[str, str] = {
+        "stem_opt": "STEM_OPT",
+        "stem_opt_extension": "STEM_OPT",
+        "stem_opt_hub": "STEM_OPT",
+        "curricular_practical": "CPT",
+        "practical_training_cpt": "CPT",
+        "on_campus_employment": "ON_CAMPUS_EMPLOYMENT",
+        "off_campus_employment": "OFF_CAMPUS_EMPLOYMENT",
+        "reduced_course_load": "REDUCED_COURSE_LOAD",
+        "program_extension": "PROGRAM_EXTENSION",
         "status_maintenance": "STATUS_MAINTENANCE",
         "status_change": "STATUS_CHANGE",
         "full_time_enrollment": "FULL_TIME_ENROLLMENT",
-        "reduced_course_load": "REDUCED_COURSE_LOAD",
+        "grace_period": "GRACE_PERIOD",
+        "visa_renewal": "VISA_RENEWAL",
+        "sevis_help_hub": "SEVIS_HELP_HUB",
+        "sevp_portal": "SEVP_PORTAL",
+        "forms_filing": "FORMS",
+        "change_status": "STATUS_CHANGE",
+        "policy_manual": "POLICY_MANUAL",
+        "policy_updates": "POLICY_UPDATES",
+        "school_officials": "SCHOOL_OFFICIALS",
+    }
+    FALLBACK_TOPIC_MAP: dict[str, str] = {
         "i20": "I20",
-        "program_extension": "PROGRAM_EXTENSION",
         "cpt": "CPT",
         "ssn": "SSN",
         "opt": "OPT",
-        "stem_opt": "STEM_OPT",
-        "practical_training": "PRACTICAL_TRAINING",
-        "on_campus_employment": "ON_CAMPUS_EMPLOYMENT",
-        "off_campus_employment": "OFF_CAMPUS_EMPLOYMENT",
         "travel": "TRAVEL",
-        "visa_renewal": "VISA_RENEWAL",
         "transfer": "SEVIS_TRANSFER",
-        "grace_period": "GRACE_PERIOD",
         "employment": "EMPLOYMENT",
         "forms": "FORMS",
-        "forms_filing": "FORMS",
-        "policy_manual": "POLICY_MANUAL",
         "sevis": "SEVIS",
-        "sevp_portal": "SEVP_PORTAL",
-        "sevis_help_hub": "SEVIS_HELP_HUB",
-        "school_officials": "SCHOOL_OFFICIALS",
-        "policy_updates": "POLICY_UPDATES",
         "enrollment": "FULL_TIME_ENROLLMENT",
         "extension": "PROGRAM_EXTENSION",
         "visa": "VISA_RENEWAL",
-        "change_status": "STATUS_CHANGE",
     }
+    # Priority pass: any specific bigram/compound token wins
     for token in reversed(metadata_tokens):
-        if token in topic_map:
-            return topic_map[token]
+        if token in PRIORITY_TOPIC_MAP:
+            return PRIORITY_TOPIC_MAP[token]
+    # Fallback pass: generic unigrams
+    for token in reversed(metadata_tokens):
+        if token in FALLBACK_TOPIC_MAP:
+            return FALLBACK_TOPIC_MAP[token]
     return "GENERAL"
 
 
@@ -336,7 +349,11 @@ def collect_metadata_tokens(relative_path: Path) -> list[str]:
             if not normalized:
                 continue
             tokens.append(normalized)
-            tokens.extend(split_metadata_token(normalized))
+            unigrams = split_metadata_token(normalized)
+            tokens.extend(unigrams)
+            # Also add adjacent bigrams so that compound terms like "stem_opt" are
+            # recognisable even when the filename stores them as "stem_opt_extension".
+            tokens.extend(make_bigrams(unigrams))
     return tokens
 
 
@@ -347,6 +364,11 @@ def normalize_metadata_token(value: str) -> str:
 
 def split_metadata_token(value: str) -> list[str]:
     return [piece for piece in value.split("_") if piece]
+
+
+def make_bigrams(tokens: list[str]) -> list[str]:
+    """Return adjacent pairs joined with underscore, e.g. ['stem','opt'] → ['stem_opt']."""
+    return [f"{tokens[i]}_{tokens[i + 1]}" for i in range(len(tokens) - 1)]
 
 
 def parse_bool(value: str) -> bool:
