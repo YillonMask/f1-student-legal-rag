@@ -16,8 +16,10 @@ def init_session_state() -> None:
             {
                 "role": "assistant",
                 "content": (
-                    "Ask a question about the documents in the local knowledge base. "
-                    "If the index has not been built yet, run `python ingest.py` first."
+                    "Hi! I'm your F-1 immigration assistant for Northeastern University students. "
+                    "Ask me about CPT, OPT, STEM OPT, I-20, SEVIS, travel, SSN, program extensions, "
+                    "on-campus employment, or other F-1 visa topics. "
+                    "All answers are grounded in official OGS and USCIS documents."
                 ),
             }
         ]
@@ -81,6 +83,15 @@ def build_system_prompt(sources: list[dict], query_profile: QueryProfile) -> str
     return (
         "You answer questions for Northeastern University international students using only the "
         "provided retrieved context from local documents. "
+        "Topics in scope: F-1 visa status, CPT, OPT, STEM OPT, I-20, SEVIS, travel re-entry, "
+        "SSN, program extension, on-campus employment, and related F-1 immigration procedures. "
+        "If the question concerns a topic NOT in scope — including but not limited to: federal "
+        "taxes, H-1B visas, green cards, lawful permanent residency, US citizenship, F-2 dependent "
+        "status, J-1 visas, any non-F-1 visa type, banking, mortgages, stock market investments, "
+        "criminal law, asylum, or any non-immigration personal finance topic — you MUST respond "
+        "that this topic is outside the scope of this knowledge base and direct the student to the "
+        "appropriate professional or authority. Even if the retrieved context contains related "
+        "information, do NOT answer questions about out-of-scope topics. "
         "If the answer is not supported by the context, say that you could not find enough "
         "information in the indexed documents. Be precise and cite the relevant source labels "
         "in your answer when possible. Prioritize Northeastern OGS guidance for school process "
@@ -156,10 +167,10 @@ def render_search_metrics() -> None:
     st.write(metric["query"])
 
 
-st.set_page_config(page_title="Local RAG Chat", page_icon=":books:", layout="wide")
+st.set_page_config(page_title="F-1 Immigration Assistant — Northeastern", page_icon=":mortar_board:", layout="wide")
 init_session_state()
 
-prompt = st.chat_input("Ask a question about your indexed documents")
+prompt = st.chat_input("Ask about CPT, OPT, STEM OPT, travel, I-20, SEVIS, SSN…")
 
 if prompt:
     st.session_state["messages"].append({"role": "user", "content": prompt})
@@ -172,15 +183,16 @@ if prompt:
     }
 
 with st.sidebar:
-    st.header("Local RAG")
+    st.header("F-1 Immigration Assistant")
+    st.write("**Scope:** F-1 visa, CPT, OPT, STEM OPT, I-20, SEVIS, travel, SSN, program extension, on-campus employment")
+    st.write("**Sources:** Northeastern OGS · USCIS · Official immigration guidance")
+    st.divider()
     st.write(f"Generation model: `{settings.generation_model}`")
     st.write(f"Embedding model: `{settings.embedding_model}`")
-    st.write(f"Docs folder: `{settings.documents_dir}`")
-    st.write("Scope: Northeastern international students, primarily F-1 topics.")
     st.write("Reindex after changing documents with `python ingest.py`.")
     render_search_metrics()
 
-st.title("Chat with Local Documents")
-st.caption("Streamlit + Ollama + Chroma running entirely on your machine")
+st.title("F-1 Immigration Assistant")
+st.caption("Northeastern University · Answers grounded in OGS and USCIS documents · Running locally with Ollama")
 
 render_messages()

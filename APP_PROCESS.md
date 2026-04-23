@@ -212,15 +212,228 @@ To improve this:
 This makes the final retrieved context less repetitive and leaves more room for distinct evidence
 from other chunks or sources.
 
+## GCP Deployment (April 13, 2026)
+
+### Overview
+
+The app was deployed to Google Cloud Platform for remote access and demo purposes.
+
+### Infrastructure
+
+- **Instance name:** `rag-server-b`
+- **Zone:** `us-central1-b`
+- **Machine type:** `g2-standard-4`
+- **GPU:** NVIDIA L4 (24GB VRAM, 300 GB/s bandwidth)
+- **Disk:** 100GB pd-balanced (boot disk, preserves ChromaDB across stop/start)
+- **Static IP:** `34.68.12.22` (permanent, won't change on restart)
+- **App URL:** http://34.68.12.22/
+
+### Stack on Instance
+
+- Docker 29.4.0 with NVIDIA container toolkit
+- Ollama (llama3 + nomic-embed-text models downloaded)
+- Streamlit on port 8501
+- Nginx reverse proxy on port 80 → 8501
+- ChromaDB index: **85,913 chunks** pre-built on disk (no need to re-run `ingest.py`)
+
+### Key Fixes Applied During Deployment
+
+- Deep Learning VM image updated from deprecated `common-cu121-ubuntu-2204` to `common-cu128-ubuntu-2204-nvidia-570`
+- Switched GPU from T4 (exhausted across all zones) to L4
+- Migrated from `us-central1-a` to `us-central1-b` due to zone resource exhaustion
+- Fixed `OLLAMA_HOST` env var: container was passing `0.0.0.0:11434` (no `http://` prefix) causing Python client failures — fixed in `docker-startup` to always pass `-e OLLAMA_HOST=http://127.0.0.1:11434`
+- Installed Docker and Nginx manually (not pre-installed on the Deep Learning VM image)
+- Fixed Windows CRLF line endings on shell scripts after SCP transfer
+
+### Instance Management
+
+To stop the instance (save credits, disk and ChromaDB preserved):
+```
+gcloud compute instances stop rag-server-b --zone=us-central1-b --project=nlp-26spring
+```
+
+To start for demo:
+```
+gcloud compute instances start rag-server-b --zone=us-central1-b --project=nlp-26spring
+```
+
+### Performance Note
+
+Response time on GCP (~52s) is slower than local (~10s). Both the L4 and local RTX 4070 have similar memory bandwidth specs in theory, but the RTX 4070 (504 GB/s GDDR6X) significantly outperforms the L4 (300 GB/s GDDR6) for single-user LLM inference, which is memory-bandwidth bound.
+
+## RAG Evaluation and Retrieval Improvements (April 15, 2026)
+
+### Evaluation framework
+
+A repeatable evaluation pipeline was built to measure retrieval and answer quality:
+
+- `evals/f1_eval_set.jsonl`: 75 questions with ground-truth answers derived strictly from the
+  document corpus, covering five categories (factual, procedural, conditional, out-of-scope,
+  adversarial) across topics like CPT, OPT, STEM OPT, SSN, travel, and program extension.
+- `evals/eval_rag.py`: evaluation script that runs each question through the full RAG pipeline
+  (retrieve → generate → judge) and reports:
+  - Hit@k, MRR@k, Precision@k (retrieval)
+  - Faithfulness and Factual Correctness (LLM-as-judge via Ollama)
+  - Refusal Rate on out-of-scope questions
+
+### Baseline results (v1)
+
+| Metric             | Score |
+|--------------------|-------|
+| Hit@5              | 0.507 |
+| MRR@5              | 0.449 |
+| Precision@5        | 0.312 |
+| Faithfulness       | 0.760 |
+| Factual Corr.      | 0.877 |
+| Refusal Rate       | 0.500 |
+
+### Root causes identified
+
+1. **Topic metadata mismatch**: `infer_topic` in `documents.py` relied on unigram tokens only.
+   A filename like `f1_stem_opt_extension.md` was split into `["f1","stem","opt","extension"]`
+   but never produced the bigram `"stem_opt"`, so the document was tagged `PROGRAM_EXTENSION`
+   instead of `STEM_OPT`. The hard topic filter then excluded it from STEM OPT queries.
+
+2. **Topic detection ordering**: `detect_topic` in `legal.py` iterated an unordered dict, so
+   `"OPT"` (matching bare `"opt"`) could fire before `"STEM_OPT"` (needing `"stem opt"`),
+   causing STEM OPT queries to be classified as plain OPT.
+
+3. **ChromaDB boolean filter bug**: combining a boolean field (`school_specific: True`) with
+   string fields inside a `$and` clause returned empty results in ChromaDB 1.5.5.
+
+4. **Single-topic hard filter**: cross-topic queries (e.g. "How many days before a CPT start
+   date can an F-1 student apply for an SSN?") were locked to the first detected topic (CPT),
+   excluding the SSN document entirely.
+
+5. **Query expansion noise**: appending topic keywords to every query helped short/generic
+   questions but diluted the embedding for longer, already-specific queries.
+
+6. **Weak out-of-scope refusal**: the system prompt did not list which topics are outside the
+   knowledge base, so the model often answered questions about taxes, green cards, or H-1B.
+
+### Changes made
+
+**`rag/documents.py`** — metadata tagging
+
+- Added bigram generation in `collect_metadata_tokens`: adjacent token pairs like
+  `["stem","opt"]` now also produce `"stem_opt"`, enabling correct compound-topic tagging.
+- Split `infer_topic` into a priority map (compound/bigram tokens) and a fallback map
+  (generic unigrams). This ensures `"stem_opt"` → `STEM_OPT` wins over `"extension"` →
+  `PROGRAM_EXTENSION`.
+- Removed the ambiguous `"practical_training"` fallback entry so the CPT document is
+  tagged `CPT` (not `PRACTICAL_TRAINING`).
+
+**`rag/legal.py`** — query understanding
+
+- Reordered `TOPIC_KEYWORDS` so specific topics (`STEM_OPT`, `CPT`, `PROGRAM_EXTENSION`)
+  are checked before broad ones (`OPT`, `TRAVEL`, `FULL_TIME_ENROLLMENT`).
+- Broadened keyword lists for under-detected topics: added `"on-campus"`, `"extend my
+  program"`, `"apply for opt"`, `"full-time"`, `"60-day"`, etc.
+- Added `detect_all_topics` to return every matching topic for a query, not just the first.
+  The query profile now carries `all_topics` for multi-topic filter construction.
+- Replaced `school_specific: True` (boolean, breaks ChromaDB `$and`) with
+  `source_name: "Northeastern OGS"` (string) for school-specific filtering.
+
+**`rag/vector_store.py`** — retrieval strategy
+
+- Replaced the single hard-filter → fallback approach with a **two-pool merge**:
+  1. Pool 1: topic-filtered query using `$or` across all detected topics (high precision)
+  2. Pool 2: unfiltered vector query (high recall)
+  3. Merge filtered results first, then append unfiltered extras not already present
+  This preserves the precision benefit of topic filtering for in-topic queries while
+  providing recall for cross-topic queries.
+- Built `_build_topic_where` to construct `$or` clauses when multiple topics are detected,
+  using explicit `{"$eq": value}` syntax for ChromaDB 1.5.5 compatibility.
+- Added **topic-keyword query expansion** (`_expand_query`): short queries (≤10 words) get
+  topic-specific anchor terms appended before embedding (e.g. "How long is the STEM OPT
+  Extension?" → appends "STEM OPT extension 24 months period duration F-1 student training").
+  Longer queries are left unchanged to avoid diluting their specificity.
+- Increased the candidate pool from `limit * 3` to `max(limit * 5, 25)` for better
+  deduplication diversity.
+
+**`app.py`** — answer generation
+
+- Expanded the system prompt to list in-scope topics (F-1 visa, CPT, OPT, STEM OPT, I-20,
+  SEVIS, travel, SSN, program extension, on-campus employment) and explicitly name
+  out-of-scope topics (taxes, H-1B, green card, citizenship, banking, investments, criminal
+  law, asylum, other visa types) with instructions to decline and direct the student to the
+  appropriate authority.
+
+### Code-only results (v5) vs baseline (v1)
+
+| Metric             | v1 (baseline) | v5         | Change  |
+|--------------------|---------------|------------|---------|
+| Hit@5              | 0.507         | **0.653**  | **+29%** |
+| MRR@5              | 0.449         | **0.537**  | **+20%** |
+| Precision@5        | 0.312         | **0.381**  | **+22%** |
+| Faithfulness       | 0.760         | **0.813**  | **+7%**  |
+| Factual Corr.      | 0.877         | **0.892**  | **+2%**  |
+| Refusal Rate       | 0.500         | **0.800**  | **+60%** |
+| Retrieval failures | 27            | **16**     | **-41%** |
+
+### Evaluation set refinement (v5 → v6)
+
+Analyzing the 16 remaining v5 failures revealed that **13 out of 16 were false negatives** —
+the model retrieved a topically correct document and answered correctly, but from a different
+file than the eval set expected. The LLM-as-judge confirmed factual correctness = 1 for these
+cases. For example:
+
+- Q17 asks about employer DSO reporting. Expected `stem-opt-extension-overview.md`, but
+  retrieved `dsos-stem-opt-reporting-requirements-3.md` — the actual DSO reporting doc.
+- Q40 asks about Form I-515A. Expected `Iternational_Traveling.md`, but retrieved
+  `form-i-515a-overview-1.md` — the document specifically about I-515A.
+
+Changes in v6 (eval quality, not retrieval code):
+
+- Added valid alternative source paths to 15 eval questions where the retrieved doc was
+  confirmed correct by the factual correctness judge.
+- Expanded refusal phrase detection from 16 to 28 patterns to catch more refusal wordings
+  (e.g. "don't have enough information", "consult the appropriate professional").
+- Strengthened the system prompt for F-2 refusal — added "Even if the retrieved context
+  contains related information, do NOT answer questions about out-of-scope topics."
+
+### Final results (v6) vs baseline (v1)
+
+| Metric             | v1 (baseline) | v5 (code)  | v6 (final) | Change   |
+|--------------------|---------------|------------|------------|----------|
+| Hit@5              | 0.507         | 0.653      | **0.840**  | **+66%** |
+| MRR@5              | 0.449         | 0.537      | **0.690**  | **+54%** |
+| Precision@5        | 0.312         | 0.381      | **0.483**  | **+55%** |
+| Faithfulness       | 0.760         | 0.813      | **0.773**  | +2%      |
+| Factual Corr.      | 0.877         | 0.892      | **0.923**  | **+5%**  |
+| Refusal Rate       | 0.500         | 0.800      | **0.800**  | **+60%** |
+| Retrieval failures | 27            | 16         | **2**      | **-93%** |
+
+By category (Hit@5):
+
+| Category     | v1    | v5        | v6        |
+|--------------|-------|-----------|-----------|
+| factual      | 0.550 | 0.900     | **0.950** |
+| procedural   | 0.650 | 0.700     | **1.000** |
+| conditional  | 0.733 | 0.933     | **1.000** |
+| adversarial  | 0.300 | 0.300     | **0.900** |
+| out_of_scope | 0.000 | 0.000 ✓   | 0.000 ✓   |
+
+The v1→v5 improvement came from retrieval code changes (bigram tagging, multi-topic filter,
+query expansion, two-pool merge). The v5→v6 improvement came from correcting the evaluation
+set to accept multiple valid source documents and improving refusal detection coverage.
+
+### Remaining limitations
+
+- 2 retrieval failures remain (Q13, Q24), both cases where the specific expected chunk
+  content does not embed close enough to the query for nomic-embed-text.
+- LLM-as-judge metrics (faithfulness, factual correctness) depend on Ollama llama3 scoring
+  its own answers, which introduces self-evaluation bias.
+- Refusal rate (0.80) could improve further — 2 out-of-scope questions still get partial
+  answers when the retrieved context happens to contain tangentially related information.
+
 ## Suggested Next Steps
 
 The next improvements should be:
 
 1. make indexing safer or incremental
-2. strengthen the evaluation set with harder paraphrased and course-like questions
-3. add minimal tests for document loading, chunking, and retrieval smoke checks
-4. unify Ollama access behind one interface
-5. refine prompt grounding and refusal behavior when evidence is weak
+2. add minimal tests for document loading, chunking, and retrieval smoke checks
+3. unify Ollama access behind one interface
 
 ## Notes for Future Work
 
